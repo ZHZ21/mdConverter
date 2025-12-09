@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Markdown 转换工具
 
 将 Markdown (.md) 文件转换为 Word (.docx)、Excel (.xlsx) 和 PDF (.pdf) 格式。
@@ -95,3 +96,7 @@ python tests/test_pdf_example.py
 ## 许可证
 
 本项目仅供学习和参考使用。
+=======
+# mdConverter
+convert .md to .docx, .xlsx and .pdf
+>>>>>>> bed02b15d12d26e84998874df6a19f303a9b010d
