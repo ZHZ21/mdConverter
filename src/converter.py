@@ -22,6 +22,8 @@ try:
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
     from PIL import Image as PILImage
 except ImportError as e:
     print(f"缺少依赖包，请运行: pip install -r requirements.txt")
@@ -30,6 +32,75 @@ except ImportError as e:
 
 class MarkdownConverter:
     """Markdown 文件转换器"""
+    
+    # 中文字体名称（类变量，只注册一次）
+    _chinese_font_name = None
+    _font_registered = False
+    
+    @classmethod
+    def _register_chinese_font(cls):
+        """注册中文字体"""
+        if cls._font_registered:
+            return cls._chinese_font_name
+        
+        # 尝试注册常见的中文字体
+        font_candidates = [
+            # macOS 字体
+            ('/System/Library/Fonts/PingFang.ttc', 'PingFangSC-Regular', 'PingFangSC'),
+            ('/System/Library/Fonts/STHeiti Light.ttc', 'STHeiti', 'STHeiti'),
+            ('/Library/Fonts/Arial Unicode.ttf', 'ArialUnicodeMS', 'ArialUnicodeMS'),
+            # Windows 字体
+            ('C:/Windows/Fonts/simsun.ttc', 'SimSun', 'SimSun'),
+            ('C:/Windows/Fonts/simhei.ttf', 'SimHei', 'SimHei'),
+            ('C:/Windows/Fonts/msyh.ttc', 'MicrosoftYaHei', 'MicrosoftYaHei'),
+            # Linux 字体
+            ('/usr/share/fonts/truetype/wqy/wqy-microhei.ttc', 'WQY-MicroHei', 'WQY-MicroHei'),
+            ('/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc', 'WQY-ZenHei', 'WQY-ZenHei'),
+            ('/usr/share/fonts/truetype/arphic/uming.ttc', 'ARPLUMing', 'ARPLUMing'),
+        ]
+        
+        # 尝试注册字体
+        for font_path, font_name, display_name in font_candidates:
+            font_file = Path(font_path)
+            if font_file.exists():
+                try:
+                    # TTC 文件需要指定字体索引（通常是 0）
+                    if font_file.suffix.lower() == '.ttc':
+                        # 对于 TTC 文件，尝试不同的索引
+                        for index in [0, 1, 2]:
+                            try:
+                                pdfmetrics.registerFont(TTFont(font_name, str(font_file), subfontIndex=index))
+                                cls._chinese_font_name = font_name
+                                cls._font_registered = True
+                                print(f"✓ 已注册中文字体: {display_name} ({font_name})")
+                                return font_name
+                            except:
+                                continue
+                    else:
+                        pdfmetrics.registerFont(TTFont(font_name, str(font_file)))
+                        cls._chinese_font_name = font_name
+                        cls._font_registered = True
+                        print(f"✓ 已注册中文字体: {display_name} ({font_name})")
+                        return font_name
+                except Exception as e:
+                    continue
+        
+        # 如果没有找到系统字体，尝试使用 reportlab 的内置字体
+        # 或者使用 NotoSansCJK（如果安装了）
+        try:
+            # 尝试使用 Noto Sans CJK（如果通过 pip 安装）
+            from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+            pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+            cls._chinese_font_name = 'STSong-Light'
+            cls._font_registered = True
+            return 'STSong-Light'
+        except:
+            pass
+        
+        # 如果都失败了，使用默认字体（可能不支持中文）
+        cls._chinese_font_name = 'Helvetica'
+        cls._font_registered = True
+        return 'Helvetica'
     
     def __init__(self, input_file: str):
         """
@@ -44,6 +115,9 @@ class MarkdownConverter:
         
         with open(self.input_file, 'r', encoding='utf-8') as f:
             self.content = f.read()
+        
+        # 注册中文字体
+        self._register_chinese_font()
     
     def to_docx(self, output_file: Optional[str] = None) -> str:
         """
@@ -210,13 +284,17 @@ class MarkdownConverter:
             bottomMargin=2*cm
         )
         
+        # 获取中文字体名称
+        chinese_font = self._chinese_font_name or self._register_chinese_font()
+        
         # 定义样式
         styles = getSampleStyleSheet()
         
-        # 自定义样式
+        # 自定义样式（使用中文字体）
         title_style = ParagraphStyle(
             'CustomTitle',
             parent=styles['Heading1'],
+            fontName=chinese_font,
             fontSize=24,
             textColor=colors.HexColor('#000000'),
             spaceAfter=12,
@@ -226,6 +304,7 @@ class MarkdownConverter:
         heading2_style = ParagraphStyle(
             'CustomHeading2',
             parent=styles['Heading2'],
+            fontName=chinese_font,
             fontSize=18,
             textColor=colors.HexColor('#000000'),
             spaceAfter=10,
@@ -235,6 +314,7 @@ class MarkdownConverter:
         heading3_style = ParagraphStyle(
             'CustomHeading3',
             parent=styles['Heading3'],
+            fontName=chinese_font,
             fontSize=14,
             textColor=colors.HexColor('#000000'),
             spaceAfter=8,
@@ -244,7 +324,7 @@ class MarkdownConverter:
         code_style = ParagraphStyle(
             'CodeStyle',
             parent=styles['Normal'],
-            fontName='Courier',
+            fontName='Courier',  # 代码使用等宽字体
             fontSize=9,
             leftIndent=20,
             rightIndent=20,
@@ -257,6 +337,7 @@ class MarkdownConverter:
         normal_style = ParagraphStyle(
             'Normal',
             parent=styles['Normal'],
+            fontName=chinese_font,  # 正文使用中文字体
             fontSize=12,
             leading=18,
             spaceAfter=6,
@@ -309,14 +390,18 @@ class MarkdownConverter:
                 if table_data:
                     # 创建表格
                     table = Table(table_data)
+                    # 获取中文字体名称（用于表格）
+                    chinese_font = self._chinese_font_name or self._register_chinese_font()
+                    
                     table.setStyle(TableStyle([
                         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f2f2f2')),
                         ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#000000')),
                         ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTNAME', (0, 0), (-1, 0), chinese_font),  # 表头使用中文字体
                         ('FONTSIZE', (0, 0), (-1, 0), 11),
                         ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
                         ('BACKGROUND', (0, 1), (-1, -1), colors.white),
+                        ('FONTNAME', (0, 1), (-1, -1), chinese_font),  # 表格内容使用中文字体
                         ('GRID', (0, 0), (-1, -1), 1, colors.HexColor('#dddddd')),
                         ('FONTSIZE', (0, 1), (-1, -1), 10),
                         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
